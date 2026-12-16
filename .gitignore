@@ -26,3 +26,6 @@ perf.data*
 
 # Local tool settings
 .claude/settings.local.json
+
+# Python
+.pytest_cache/

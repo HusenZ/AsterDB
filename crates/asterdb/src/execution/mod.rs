@@ -259,6 +259,13 @@ mod tests {
         // A sort reads its whole input.
         let (_, m) = run_on(&c, "SELECT n FROM big ORDER BY n DESC LIMIT 1").unwrap();
         assert_eq!(m.rows_scanned, 200_000);
+        // ...but only once a row is requested: under LIMIT 0 the sort keys
+        // are never evaluated. (Regression test for a difference found by
+        // the differential tests, where the reference sorted eagerly.)
+        let (b, m) = run_on(&c, "SELECT n FROM big ORDER BY 1 / (n - 5) LIMIT 0").unwrap();
+        assert_eq!((b.num_rows(), m.rows_scanned), (0, 0));
+        let e = run_on(&c, "SELECT n FROM big ORDER BY 1 / (n - 5) LIMIT 1").unwrap_err();
+        assert_eq!(e.kind, ErrorKind::DivisionByZero);
     }
 
     #[test]
