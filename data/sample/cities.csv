@@ -1,0 +1,17 @@
+name:UTF8 NOT NULL,country:UTF8,continent:UTF8,population:INT64,area_km2:FLOAT64,capital:BOOLEAN
+Tokyo,Japan,Asia,13960000,2194.07,true
+Delhi,India,Asia,16787941,1484,true
+Shanghai,China,Asia,24870895,6340.5,false
+São Paulo,Brazil,South America,12325232,1521.11,false
+Mexico City,Mexico,North America,9209944,1485,true
+Cairo,Egypt,Africa,10230350,3085.12,true
+Mumbai,India,Asia,12442373,603.4,false
+Lagos,Nigeria,Africa,15388000,1171.28,false
+Istanbul,Türkiye,Europe,15462452,5343.22,false
+London,United Kingdom,Europe,8799800,1572,true
+Paris,France,Europe,2102650,105.4,true
+Nairobi,Kenya,Africa,4397073,696,true
+Sydney,Australia,Oceania,5312163,12367.7,false
+Toronto,Canada,North America,2794356,630.2,false
+Reykjavík,Iceland,Europe,139875,273,true
+Atlantis,,,,,
