@@ -2,7 +2,9 @@
 //!
 //! The binder turns AST expressions into [`BoundExpr`]s: column names are
 //! replaced by column indexes into the operator's input row, and every node
-//! carries its result type and nullability.
+//! carries its result type and nullability. [`eval`] evaluates them.
+
+pub mod eval;
 
 pub use crate::ast::{BinaryOp, UnaryOp};
 use crate::types::{DataType, Value, format_float};

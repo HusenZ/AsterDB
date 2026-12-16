@@ -68,6 +68,8 @@ pub enum ErrorKind {
     Overflow,
     /// An I/O failure (reading a data file).
     Io,
+    /// A broken internal invariant: a bug in AsterDB, never a user error.
+    Internal,
 }
 
 impl ErrorKind {
@@ -86,6 +88,7 @@ impl ErrorKind {
             ErrorKind::DivisionByZero => "division_by_zero",
             ErrorKind::Overflow => "overflow",
             ErrorKind::Io => "io_error",
+            ErrorKind::Internal => "internal_error",
         }
     }
 
@@ -103,6 +106,7 @@ impl ErrorKind {
             ErrorKind::DivisionByZero => "division by zero",
             ErrorKind::Overflow => "overflow",
             ErrorKind::Io => "I/O error",
+            ErrorKind::Internal => "internal error",
         }
     }
 }

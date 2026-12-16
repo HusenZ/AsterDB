@@ -10,6 +10,7 @@
 pub mod ast;
 pub mod catalog;
 pub mod error;
+pub mod execution;
 pub mod expressions;
 pub mod logical;
 pub mod sql;
