@@ -1,0 +1,28 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Generated data, benchmark and profiling output
+/bench/out/
+/data/generated/
+*.profraw
+*.profdata
+flamegraph*.svg
+perf.data*
+
+# Spill files written by the engine during tests
+/.asterdb-tmp/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+
+# Local tool settings
+.claude/settings.local.json
