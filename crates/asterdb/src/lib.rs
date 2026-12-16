@@ -8,7 +8,13 @@
 //! ```
 
 pub mod ast;
+pub mod catalog;
 pub mod error;
 pub mod sql;
+pub mod storage;
+pub mod types;
 
+pub use catalog::Catalog;
 pub use error::{Error, ErrorKind, Position, Result};
+pub use storage::{RecordBatch, Row, Table};
+pub use types::{DataType, Field, Schema, Value};
