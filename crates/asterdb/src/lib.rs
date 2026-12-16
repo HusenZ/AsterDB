@@ -7,6 +7,7 @@
 //!          → execution (pull-based operators) → query result
 //! ```
 
+pub mod ast;
 pub mod error;
 pub mod sql;
 
