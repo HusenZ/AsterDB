@@ -1,186 +1,267 @@
-# AsterDB architecture (design, pre-implementation)
+# AsterDB architecture
 
-> **Status:** this is the planned design. No component below is
-> implemented yet. Each section names the roadmap phase that introduces the
-> component. The design will be revised as phases land, and each phase
-> updates this document to describe what actually exists.
+> **Status:** Phase 1 is implemented. Sections 1–4 describe the code as it
+> is. Section 5 describes the planned design for later phases, which has
+> not been implemented. Each phase updates this document.
 
 ## 1. Overview
 
-AsterDB is a standalone analytical query engine. A query passes through
-these stages, each implemented in this repository:
+A query passes through these stages, each implemented in this repository
+with no third-party crates:
 
 ```
  SQL text
-   │  lexer (tokens with source spans)
+   │  sql::lexer      tokens with line/column positions
    ▼
- parser ──► AST
-   │  binder / analyser (name resolution, types, catalog lookup)
+ sql::parser ──► ast::Statement        (Pratt parser for expressions)
+   │  logical::binder  names → column indexes, type checking, ORDER BY
+   ▼                   resolution, output names
+ logical::LogicalPlan  (bound, typed expressions::BoundExpr inside)
+   │  execution::create_physical_plan
    ▼
- logical plan ──► logical optimiser (rule-based rewrites)
-   │  physical planner (operator and algorithm selection)
+ physical operators (pull-based, one row at a time)
+   │  pull rows from the root
    ▼
- physical plan ──► pipeline builder
-   │
-   ▼
- vectorised executor ── batches of columns ──► results
-   │        ▲
-   │        │ memory manager (budgets, accounting)
-   ▼        │ spill manager (temporary files)
- columnar storage / catalog
+ engine::QueryResult (schema + rows + metrics) ──► table / CSV / JSON
 ```
 
-Design rules that apply to every phase:
+Tables live in an in-memory `catalog::Catalog` as validated row vectors
+(`storage::Table`). They are registered through the API or loaded from CSV
+files with typed headers.
 
-* **No external engine.** SQLite, PostgreSQL, DuckDB, DataFusion, Polars
-  and similar are never used to parse, plan, store or execute queries. They
-  may appear only as *offline comparison tools* in benchmarks, and only if
-  they are installed locally.
-* **Deterministic results.** Unordered query results are compared as
-  multisets. `ORDER BY` results are compared exactly. Parallel execution
-  (Phase 7) must produce the same results as serial execution.
-* **Errors, not panics.** Parse, bind, type and execution errors are values
-  that carry source spans where relevant.
-* **Local only.** No network, Docker, cloud or GPU dependencies. Builds
-  must work offline from the local cargo cache.
+Rules that apply everywhere:
 
-## 2. Planned workspace layout
+* **No external engine.** Nothing delegates parsing, planning or execution
+  to another database or dataframe library.
+* **Errors are values.** Every failure is an `asterdb::Error` with a kind,
+  a message and, for SQL errors, a position. Malformed input, deep nesting
+  and arithmetic overflow cannot cause a panic or a stack overflow. The
+  adversarial and randomized tests check this.
+* **Deterministic results.** Evaluation order, sort stability and NULL
+  ordering are all specified (see [`TYPES_AND_NULLS.md`](TYPES_AND_NULLS.md)),
+  so every query has exactly one correct result, row order included.
+* **Local only.** No network, Docker, cloud or GPU. Cargo is configured
+  for offline builds (`.cargo/config.toml`).
 
-The Rust workspace is split by stage, so each stage can be tested on its
-own. The crate names are provisional.
+## 2. Workspace layout
 
-| Crate / directory | Responsibility | Phase |
+| Path | Contents |
+|---|---|
+| `crates/asterdb` | the engine library (`asterdb`) and the `asterdb` CLI binary |
+| `crates/asterdb-bench` | the benchmark binary (`asterdb-bench`) |
+| `verify/` | the independent Python reference model and the differential tests |
+| `bench/run.sh` | runs the benchmark and records the environment (results go to the git-ignored `bench/out/`) |
+| `data/sample/` | sample CSV tables embedded in the CLI (`--sample`) |
+| `docs/` | this document, the SQL reference, types and NULLs, testing, benchmarks |
+
+Phase 1 is a single library crate with one module per stage. The module
+boundaries follow the planned crate split. While the modules are small,
+separate crates would only add build overhead. A module becomes its own
+crate when a later phase makes it large or gives it an independent user.
+
+## 3. Modules of `crates/asterdb`
+
+| Module | Responsibility | Main items |
 |---|---|---|
-| `crates/sql` | lexer, tokens, parser, AST, pretty-printer | 1 |
-| `crates/types` | scalar types, values, schemas, null semantics | 1 (row values), 2 (columnar) |
-| `crates/catalog` | tables, schemas, statistics metadata | 1 (in-memory), 2 |
-| `crates/plan` | binder, logical plan, expression IR | 1 |
-| `crates/exec` | executor: row-at-a-time in Phase 1, vectorised from Phase 3 | 1, 3 |
-| `crates/storage` | columnar arrays, null bitmaps, batches, table storage | 2 |
-| `crates/optimizer` | logical rewrite rules, physical planning, cost model | 4 |
-| `crates/memory` | memory pools, budgets, accounting, spill files | 6 |
-| `crates/asterdb` | public API (`Engine::execute(sql)`) and the `asterdb` CLI / REPL | 1 |
-| `verify/` (Python) | reference model, data generators, differential tests | 1 (basic), 8 (full) |
-| `bench/` | benchmark data generators and runners | 3 onwards |
+| `error` | Structured errors with positions, stable codes, caret rendering | `Error`, `ErrorKind`, `Position`, `Result` |
+| `sql::token`, `sql::lexer` | Tokenization: keywords, plain and quoted identifiers (unquoted ones folded to lower case), numbers, strings, operators, nested comments | `tokenize`, `Token`, `TokenKind`, `Keyword` |
+| `sql::parser` | Recursive descent for statements, Pratt parsing for expressions, nesting limits, `unsupported` classification of later-phase SQL | `parse_statement`, `parse_statements`, `parse_expression` |
+| `ast` | Syntax tree, with a `Display` that prints canonical, fully parenthesised SQL | `Statement`, `Select`, `SelectItem`, `Expr`, `ExprKind`, `BinaryOp` |
+| `types` | Data types, values, type rules, exact numeric comparison, schemas | `DataType`, `Value`, `Field`, `Schema`, `compare_values` |
+| `storage` | Validated in-memory row tables with per-column statistics, and result batches | `Table`, `RecordBatch`, `Row`, `ColumnStats` |
+| `catalog` | Named tables: register, replace, drop, look up, describe | `Catalog`, `TableInfo` |
+| `expressions` | Bound, typed expression IR (column references are indexes), and the evaluator | `BoundExpr`, `BoundExprKind`, `eval::evaluate` |
+| `logical` | Logical plan nodes, `EXPLAIN` text, and the binder that builds plans from the AST | `LogicalPlan`, `SortKey`, `binder::bind_statement` |
+| `execution` | Physical operators, the physical planner and execution metrics | `create_physical_plan`, `execute`, `ExecutionMetrics` |
+| `engine` | Public API, CSV loader, output formats, sample tables | `Engine`, `QueryResult`, `csv::read_csv`, `format::to_table` |
 
-## 3. Components
+### 3.1 Front end
 
-### 3.1 SQL front end (Phase 1)
+The **lexer** produces tokens with character-based line and column
+positions, so error carets line up under non-ASCII text. Malformed numbers
+(`12abc`, `1.2.3`, `1e`) are rejected at the lexer, not passed on.
 
-* **Lexer.** It is hand-written. It handles keywords (case-insensitive),
-  identifiers (plain and quoted), integer, decimal and string literals,
-  operators, and comments. Every token carries a byte span.
-* **Parser.** It is a hand-written recursive-descent parser for
-  statements, with precedence climbing (Pratt) for expressions. It produces
-  an AST and does no semantic analysis.
-* **Phase 1 grammar:**
-  ```
-  SELECT [DISTINCT]? select_list FROM table [WHERE expr] [LIMIT n]
-  ```
-  `select_list` is made of expressions with optional `AS` aliases, or `*`.
-  Expressions cover:
-  * literals and column references;
-  * arithmetic (`+ - * / %`), comparison (`= <> < <= > >=`) and boolean
-    logic (`AND OR NOT`);
-  * `IS [NOT] NULL` and parentheses.
+The **parser** is hand-written:
 
-  `DISTINCT` is accepted only if the Phase 1 executor supports it;
-  otherwise it is rejected with a clear error. `ORDER BY`, `GROUP BY`,
-  joins and subqueries are parsed only from the phases that execute them.
-* **Errors** report the byte span and what the parser expected.
+* statements use recursive descent;
+* expressions use a single Pratt loop (`expr_bp`) with explicit binding
+  powers (OR=1, AND=2, NOT=3, IS=4, comparison=5, additive=6,
+  multiplicative=7, prefix=8);
+* comparisons do not chain;
+* `NOT` is accepted only where its precedence allows (PostgreSQL rules);
+* `-` before a number literal is folded into the literal, so
+  `-9223372036854775808` parses.
 
-### 3.2 Binder and logical plan (Phase 1)
+Recursion is bounded twice:
 
-* The binder resolves table and column names against the catalog, infers
-  expression types, and applies SQL three-valued logic rules for `NULL`.
-* The logical plan is a tree of relational operators: `Scan`, `Filter`,
-  `Projection` and `Limit` in Phase 1. `Join`, `Aggregate` and `Sort` come
-  in Phase 5.
-* The expression IR is typed, independent of the AST, and printable (for
-  `EXPLAIN`).
+* `MAX_NESTING = 64` for parentheses and prefix operators, checked
+  *before* recursing;
+* `MAX_EXPR_DEPTH = 256` for the depth of the resulting tree.
 
-### 3.3 Execution (Phase 1 basic, Phase 3 vectorised)
+So hostile input such as a million `(` gets a clean `unsupported` error.
+Syntax that later phases will support (joins, `GROUP BY`, functions,
+`IN`, `DISTINCT`, ...) is detected and reported as `unsupported`, with the
+feature named, rather than as a confusing syntax error.
 
-* **Phase 1:** a simple pull-based (Volcano-style) executor over
-  in-memory row tables. Its purpose is to give every later phase a correct
-  baseline and a test oracle.
-* **Phase 3:** a vectorised, batch-at-a-time executor. Operators consume
-  and produce batches of columns (target: about 1–4 K rows per batch).
-  Expression evaluation is vectorised over arrays with null bitmaps.
-  Operators are organised into pipelines separated by pipeline breakers
-  (hash build, sort, aggregate).
+### 3.2 Binder and logical plan
 
-### 3.4 Columnar storage (Phase 2)
+The binder (`logical::binder`) turns an AST into a `LogicalPlan`:
 
-* Typed column arrays (integers, floats, booleans, decimals, strings,
-  dates) with validity bitmaps for nulls.
-* Record batches: a schema plus equal-length columns. Table storage is a
-  sequence of batches with per-batch metadata (row counts, min/max, null
-  counts), which later feeds pruning and the cost model.
-* Data loading from CSV, and possibly a simple native columnar file
-  format. The format is decided in Phase 2.
+1. **Scope.** It resolves the `FROM` table in the catalog. The binding
+   name is the alias if there is one, else the table name. Without `FROM`
+   it uses a one-row, zero-column source (`SingleRow`).
+2. **WHERE.** It binds the predicate and requires `BOOLEAN` (or `NULL`).
+3. **Select list.** It expands `*` and `t.*`, binds each expression and
+   computes the output column names (alias, else column name, else the
+   source text).
+4. **ORDER BY.** It resolves each key as a position, then an output
+   column name, then an input expression (see `docs/SQL.md`). Keys
+   that refer to the select list are rebound against the *input*, because
+   sorting happens below projection.
+5. **Type checking.** Every expression gets a type and a nullability flag
+   (`binary_result_type`). Mismatches are `type_error`s with the
+   operator's position.
+6. **Plan.** The plan is always this shape, with unneeded nodes left out:
+   `Projection > Limit > Offset > Sort > Filter > Scan|SingleRow`.
 
-### 3.5 Optimiser (Phase 4)
+`BoundExpr` replaces names with column indexes, so evaluation does no name
+lookups. `LogicalPlan::explain` prints the tree, and `explain_verbose`
+adds schemas.
 
-* Rule-based logical rewrites: constant folding, predicate simplification,
-  predicate pushdown, projection pruning, limit pushdown.
-* Physical planning: algorithm selection (for example hash join or
-  sort-merge join), guided by statistics from storage metadata.
-* `EXPLAIN` shows the logical and physical plans before and after
-  optimisation.
+There is deliberately **no optimiser** in Phase 1. The plan shape is
+fixed, and the only "optimisation" is the early termination that the
+pull model gives for free (section 3.3).
 
-### 3.6 Advanced operators (Phase 5)
+### 3.3 Execution
 
-* Hash join (inner and outer variants) and sort-merge join.
-* Hash aggregation with the standard aggregate functions (`COUNT`, `SUM`,
-  `AVG`, `MIN`, `MAX`).
-* Sorting with multi-key `ORDER BY`, `NULLS FIRST/LAST`, and top-N for
-  `ORDER BY ... LIMIT`.
+The physical operators implement a pull-based (Volcano) interface:
 
-### 3.7 Memory and disk (Phase 6)
+```rust
+trait Operator {
+    fn schema(&self) -> &Arc<Schema>;
+    fn next(&mut self) -> Result<Option<Row>>;
+    fn collect_metrics(&self, out: &mut Vec<OperatorMetrics>);
+}
+```
 
-* A memory manager that tracks allocations per query and per operator
-  against configurable limits.
-* Operators that can exceed their budget (hash join build, aggregation,
-  sort) spill partitions or sorted runs to temporary files and merge them
-  back.
-* Spill files are always cleaned up, including on errors and cancellation.
+| Operator | Behaviour |
+|---|---|
+| `ScanExec` | Clones rows from the shared `Arc<Table>` one at a time, and counts rows scanned |
+| `SingleRowExec` | Yields one empty row (`SELECT` without `FROM`) |
+| `FilterExec` | Evaluates the predicate and keeps rows where it is TRUE |
+| `SortExec` | On the first `next`, drains its input, evaluates each key once per row, and stable-sorts `(keys, row)` pairs; then yields them |
+| `OffsetExec` | Discards the first *n* rows |
+| `LimitExec` | Returns `None` once *n* rows have been returned, **without pulling its input again** |
+| `ProjectionExec` | Evaluates the output expressions for each row it returns |
 
-### 3.8 Parallel execution (Phase 7)
+Because the plan is pulled from the root:
 
-* Morsel-driven parallelism: work is split into batches scheduled on a
-  fixed worker pool.
-* Parallel scan, filter, projection, partitioned hash join and aggregation,
-  and parallel sort with a merge step.
-* Determinism checks: for every query, parallel results must equal serial
-  results (as multisets when the query is unordered).
+* `LIMIT` without `ORDER BY` stops the scan early. The benchmark's Q7
+  scans 196 of 1,000,000 rows.
+* Rows cut by `LIMIT` or skipped by `OFFSET` are never projected.
+* `LIMIT 0` never reads its input.
 
-### 3.9 Profiling and statistics (Phases 3–8)
+The expression evaluator (`expressions::eval`) implements the rules in
+`TYPES_AND_NULLS.md`:
 
-* Per-operator counters: rows in and out, batches, time, peak memory,
-  bytes spilled.
-* `EXPLAIN ANALYZE`-style output and a machine-readable JSON form for
-  benchmarks.
+* three-valued logic with left-decided short-circuiting;
+* checked INT64 arithmetic;
+* IEEE-754 doubles with errors for non-finite results and division by
+  zero;
+* exact comparison between INT64 and FLOAT64.
 
-## 4. Verification strategy
+`execute` returns a `RecordBatch` and `ExecutionMetrics` (rows scanned,
+rows returned, rows out of each operator). The engine adds parse, plan and
+execute timings. The CLI prints them with `--timing`.
 
-* **Unit tests** for each crate: lexer, parser, binder, every operator.
-* **SQL golden tests:** query files with expected results checked into the
-  repository.
-* **Independent Python reference model** (`verify/`). It is a deliberately
-  simple, row-based evaluator of the supported SQL subset. It shares no
-  code with the engine, and its semantics, including null semantics, are
-  documented. Its basic form arrives in Phase 1; Phase 8 extends it to the
-  full subset.
-* **Differential testing:** randomly generated schemas, data and queries,
-  produced deterministically from a seed, run through both the engine and
-  the reference model. The results must match.
-* **Benchmarks** with recorded machine details. Reproducible data
-  generators replace downloaded datasets.
+### 3.4 Engine, CSV and CLI
 
-## 5. Out of scope (for the whole roadmap unless the plan changes)
+`Engine` owns a `Catalog` and runs SQL text:
+
+* `execute(sql)` runs parse → bind → execute;
+* `explain(sql)` and `logical_plan(sql)` return the plan;
+* `execute_script(sql)` runs several statements;
+* `register_table(name, schema, rows)` and `register_csv(name, path)`
+  add tables.
+
+`execute` takes `&self`, and `Engine` is `Sync`, so several threads can
+query one engine at once. The `engine_api` tests do this.
+
+The CSV loader is RFC 4180 with an optional typed header
+(`id:INT64 NOT NULL,name:UTF8,...`):
+
+* columns without a declared type are inferred;
+* an empty unquoted field is NULL, while `""` is an empty string;
+* errors give the line number.
+
+The `asterdb` CLI supports:
+
+* one-shot queries (`-c`, positional SQL), script files (`-f`) and
+  line-per-query batches (`--batch`, which continues after errors);
+* an interactive shell with dot-commands (`.tables`, `.schema`, `.load`,
+  `.sample`, `.format`, `.timing`, `.explain`);
+* the output formats `table`, `csv` (round-trips through the loader) and
+  `json` (one object per statement, errors included).
+
+Exit status is 0 on success, 1 when a statement fails and 2 for usage
+errors.
+
+## 4. Verification architecture
+
+```
+ verify/generate.py ── seed ──► datasets (CSV, typed headers) + queries
+            │                                 │
+            ▼                                 ▼
+ asterdb --load ... --batch q.sql --format json      verify/asterdb_ref (pure Python)
+            │                                 │
+            └──────────► verify/differential.py ◄──────┘
+                         compares schemas, types, nullability,
+                         row order, values (floats bit-exact), error codes
+```
+
+The Python reference is a separate implementation written from the
+documented semantics. It has its own lexer, Pratt parser, binder and
+evaluator. It uses Python's arbitrary-precision integers with explicit
+INT64 range checks, and Python's built-in int/float comparison, which is
+exact (an algorithm independent of the engine's `compare_int_float`). It
+never imports, calls or shares code with the Rust engine. The only
+interface between the two is the CLI's JSON output. See
+[`TESTING.md`](TESTING.md).
+
+## 5. Planned architecture (Phases 2–8, not implemented)
+
+### 5.1 Phase 2: columnar storage
+
+* Typed column arrays (`Int64Array`, `Float64Array`, `BooleanArray`
+  bit-packed, `Utf8Array` with offsets and one data buffer), each with a
+  validity bitmap.
+* Tables as a sequence of record batches (target about 4–64 K rows each),
+  with per-batch metadata: row count, null count, min and max.
+* The CSV loader builds batches directly.
+* The Phase 1 row executor reads columnar tables through a row adapter.
+  Results must be identical, and the differential suite runs unchanged.
+
+### 5.2 Phase 3: vectorised execution
+
+* Operators exchange record batches, not rows. Expressions are evaluated
+  over whole arrays, with selection vectors for filters.
+* Pipelines separated by pipeline breakers (sort; later hash build and
+  aggregate).
+* The Phase 1 executor stays as an in-tree test oracle.
+
+### 5.3 Phases 4–8
+
+| Phase | Planned components |
+|---|---|
+| 4: Optimisation | constant folding, predicate simplification and pushdown, projection pruning, top-N for `ORDER BY ... LIMIT`, `EXPLAIN` before and after optimisation, statistics from batch metadata |
+| 5: Advanced operators | hash join and sort-merge join, hash aggregation (`GROUP BY`, `COUNT/SUM/AVG/MIN/MAX`), `DISTINCT` |
+| 6: Memory and disk | per-query and per-operator memory budgets and accounting; spilling of sort runs, hash partitions and aggregation state to temporary files, with guaranteed cleanup |
+| 7: Parallelism | morsel-driven scheduling on a worker pool; parallel scan, filter, project, partitioned join and aggregation, parallel sort with merge; checks that parallel results equal serial results |
+| 8: Verification and performance | the reference model extended to the full SQL subset; larger differential campaigns; profiling and hardening |
+
+## 6. Out of scope for the whole roadmap
 
 * Transactions, concurrency control between writers, durability and
-  write-ahead logging (AsterDB targets analytical, read-mostly workloads).
+  write-ahead logging. AsterDB targets analytical, read-mostly workloads.
 * Distributed execution across machines.
 * Network protocol compatibility with existing databases.

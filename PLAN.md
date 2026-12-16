@@ -10,24 +10,24 @@ review: the next phase starts only after explicit approval.
 | Item | Status |
 |---|---|
 | Project setup: repository, licence, plan, architecture design | **Done** (initial commit) |
-| Phase 1: SQL foundation | **In progress** (milestones below) |
+| Phase 1: SQL foundation | **Done**, awaiting review and approval (milestones below) |
 | Phases 2–8 | Not started |
 
 ## Phase 1 implementation milestones
 
-Phase 1 is delivered as eight reviewable commits. Each commit builds and
+Phase 1 was delivered as eight reviewable commits. Each commit builds and
 passes its own tests.
 
 | # | Milestone | Deliverables | Status |
 |---|---|---|---|
-| 1 | SQL lexer and tokens | `error` (structured errors with line/column positions), `sql::token`, `sql::lexer`: keywords, identifiers, quoted identifiers, numbers, strings with `''` escapes, operators, comments; lexer tests | Pending |
-| 2 | AST and parser | `ast` (statements, expressions, canonical SQL printer), `sql::parser`: recursive descent with precedence climbing; SELECT/FROM/WHERE, aliases, `*`, ORDER BY, LIMIT, OFFSET, EXPLAIN; clear errors for unsupported syntax; nesting limit; parser tests and printer round-trip tests | Pending |
-| 3 | Types, catalog, storage | `types` (DataType, Value, Field, Schema, type rules), `storage` (validated in-memory row tables, query result batches), `catalog` (registration, lookup, duplicates); tests | Pending |
-| 4 | Logical plans | `expressions` (bound, typed expression IR), `logical` (Scan, SingleRow, Filter, Projection, Sort, Offset, Limit; binder with name resolution and type checking; EXPLAIN text); tests | Pending |
-| 5 | Execution | expression evaluator (three-valued logic, checked arithmetic, exact numeric comparison), pull-based operators (scan, filter, project, sort, offset, limit), physical planner, execution metrics; tests | Pending |
-| 6 | Engine API and CLI | `engine` (`Engine::new`, `register_table`, `execute`, `explain`), CSV loader with typed headers, `asterdb` CLI (one-shot queries, script files, REPL, table/JSON/CSV output, EXPLAIN), sample datasets; integration and CLI tests | Pending |
-| 7 | Python reference and differential testing | independent Python lexer, parser, type checker and evaluator (`verify/`); deterministic dataset and query generators; Rust-vs-Python differential tests; reference unit tests | Pending |
-| 8 | Docs, benchmarks, hardening | benchmark binary and runner (1K/100K/1M rows), adversarial input tests, documentation (README, ARCHITECTURE, SQL reference, types and NULL semantics, testing, benchmarks), final quality gate | Pending |
+| 1 | SQL lexer and tokens | `error` (structured errors with line/column positions), `sql::token`, `sql::lexer`: keywords, identifiers, quoted identifiers, numbers, strings with `''` escapes, operators, comments; lexer tests | **Done** (`4addad5`) |
+| 2 | AST and parser | `ast` (statements, expressions, canonical SQL printer), `sql::parser`: recursive descent for statements, a Pratt loop for expressions; SELECT/FROM/WHERE, aliases, `*`, ORDER BY, LIMIT, OFFSET, EXPLAIN; clear errors for unsupported syntax; nesting limit; parser tests and printer round-trip tests | **Done** (`e2365b2`) |
+| 3 | Types, catalog, storage | `types` (DataType, Value, Field, Schema, type rules), `storage` (validated in-memory row tables, query result batches), `catalog` (registration, lookup, duplicates); tests | **Done** (`06dbec7`) |
+| 4 | Logical plans | `expressions` (bound, typed expression IR), `logical` (Scan, SingleRow, Filter, Projection, Sort, Offset, Limit; binder with name resolution and type checking; EXPLAIN text); tests | **Done** (`90bf44f`) |
+| 5 | Execution | expression evaluator (three-valued logic, checked arithmetic, exact numeric comparison), pull-based operators (scan, filter, project, sort, offset, limit), physical planner, execution metrics; tests | **Done** (`7e793dd`) |
+| 6 | Engine API and CLI | `engine` (`Engine::new`, `register_table`, `execute`, `explain`), CSV loader with typed headers, `asterdb` CLI (one-shot queries, script files, REPL, table/JSON/CSV output, EXPLAIN), sample datasets; integration and CLI tests | **Done** (`d39a7cd`) |
+| 7 | Python reference and differential testing | independent Python lexer, parser, type checker and evaluator (`verify/`); deterministic dataset and query generators; Rust-vs-Python differential tests; reference unit tests | **Done** (`132a2cb`) |
+| 8 | Docs, benchmarks, hardening | benchmark binary and runner (1K/100K/1M rows), adversarial input tests, documentation (README, ARCHITECTURE, SQL reference, types and NULL semantics, testing, benchmarks), final quality gate | **Done** (final Phase 1 commit) |
 
 ### Phase 1 design decisions
 
@@ -82,32 +82,44 @@ passes its own tests.
 
 ## Roadmap
 
-### Phase 1 — SQL foundation
+### Phase 1 — SQL foundation (done)
 
 Goal: run simple `SELECT` queries end to end with a correct, well-tested
-baseline executor.
+baseline executor. Delivered:
 
-* A SQL lexer with byte spans and a hand-written recursive-descent parser
-  (Pratt parsing for expressions).
-* An AST for `SELECT ... FROM ... WHERE ... LIMIT`, with expressions:
+* A SQL lexer with line/column positions and a hand-written parser
+  (recursive descent for statements, Pratt parsing for expressions, with
+  nesting limits).
+* An AST for `[EXPLAIN] SELECT ... [FROM t [AS a]] [WHERE ...]
+  [ORDER BY ...] [LIMIT ...] [OFFSET ...]`, with expressions:
   * literals and column references;
   * arithmetic, comparison and boolean operators;
-  * `IS [NOT] NULL` and parentheses.
-* A binder that resolves names against an in-memory catalog and checks
-  types, using SQL three-valued null logic.
-* Logical plans: `Scan`, `Filter`, `Projection`, `Limit`, with `EXPLAIN`
-  output.
-* A basic (row-at-a-time, pull-based) execution engine over in-memory
-  tables, loaded from CSV or created through the API.
-* A CLI or REPL (`asterdb`) and a library API.
+  * `IS [NOT] NULL` and parentheses;
+  * `*` and `t.*`.
+* A binder that resolves names against an in-memory catalog, checks
+  types, and resolves `ORDER BY` positions and aliases.
+* Logical plans `Scan`, `SingleRow`, `Filter`, `Projection`, `Sort`,
+  `Offset` and `Limit`, with `EXPLAIN` output.
+* A row-at-a-time, pull-based executor over validated in-memory tables,
+  loaded from CSV or created through the API:
+  * three-valued logic;
+  * checked arithmetic;
+  * stable multi-key sorting with `NULLS FIRST/LAST`;
+  * early termination for `LIMIT`.
+* The `asterdb` CLI and shell, and the `Engine` library API.
 * Tests:
-  * unit tests for every stage;
-  * SQL golden tests;
-  * a first Python reference evaluator with differential tests for the
-    Phase 1 subset.
+  * 94 Rust unit, integration, CLI and adversarial tests;
+  * an independent Python reference model;
+  * Rust-vs-Python differential tests.
+* A benchmark at 1K, 100K and 1M rows.
+
+**Scope change from the original roadmap.** The Phase 1 implementation
+brief asked for `ORDER BY` (sort), `OFFSET`, a sort operator and NULL
+ordering. So basic in-memory sorting moved from Phase 5 into Phase 1.
+Top-N and external (spilling) sorts stay in Phases 4 and 6.
 
 Phase 1 excludes columnar storage, vectorisation, the optimiser, joins,
-aggregation, sorting and parallelism.
+aggregation, spilling, persistence and parallelism.
 
 ### Phase 2 — Columnar storage
 
@@ -130,14 +142,18 @@ aggregation, sorting and parallelism.
 
 * Logical optimisation: constant folding, predicate simplification.
 * Predicate pushdown and projection pruning.
+* Top-N for `ORDER BY ... LIMIT` (the Phase 1 benchmark's Q6 sorts 1M rows
+  to return 10).
 * Physical plan selection using storage statistics. `EXPLAIN` shows the
   plans before and after optimisation.
 
 ### Phase 5 — Advanced operators
 
 * Hash joins and sort-merge joins.
-* Aggregations (`GROUP BY` with `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`).
-* Sorting (`ORDER BY`, multi-key, null ordering, top-N).
+* Aggregations (`GROUP BY` with `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`) and
+  `DISTINCT`.
+* Faster sorting on columnar batches (multi-key `ORDER BY` with null
+  ordering already exists from Phase 1; top-N comes in Phase 4).
 
 ### Phase 6 — Memory and disk management
 

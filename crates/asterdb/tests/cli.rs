@@ -126,7 +126,7 @@ fn errors_are_reported_with_positions_and_exit_status() {
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(
         stdout(&o),
-        "{\"error\":{\"code\":\"division_by_zero\",\"message\":\"division by zero\"}}\n"
+        "{\"error\":{\"code\":\"division_by_zero\",\"message\":\"cannot compute 1 / 0\"}}\n"
     );
     // Statements stop at the first error.
     let o = run(&["SELECT 1 AS a; SELECT x; SELECT 3 AS c"]);

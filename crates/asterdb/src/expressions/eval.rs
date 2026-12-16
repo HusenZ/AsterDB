@@ -121,8 +121,8 @@ fn int_overflow(what: &str) -> Error {
     )
 }
 
-fn division_by_zero() -> Error {
-    Error::new(ErrorKind::DivisionByZero, "division by zero")
+fn division_by_zero(what: String) -> Error {
+    Error::new(ErrorKind::DivisionByZero, format!("cannot compute {what}"))
 }
 
 /// Applies a non-logical binary operator to two evaluated operands.
@@ -178,13 +178,13 @@ fn int_arithmetic(op: BinaryOp, a: i64, b: i64) -> Result<Value> {
         BinaryOp::Multiply => a.checked_mul(b).ok_or_else(overflow)?,
         BinaryOp::Divide => {
             if b == 0 {
-                return Err(division_by_zero());
+                return Err(division_by_zero(format!("{a} / 0")));
             }
             a.checked_div(b).ok_or_else(overflow)?
         }
         BinaryOp::Modulo => {
             if b == 0 {
-                return Err(division_by_zero());
+                return Err(division_by_zero(format!("{a} % 0")));
             }
             // i64::MIN % -1 is mathematically 0; `%` would overflow.
             a.wrapping_rem(b)
@@ -201,7 +201,11 @@ fn float_arithmetic(op: BinaryOp, a: f64, b: f64) -> Result<Value> {
         BinaryOp::Multiply => a * b,
         BinaryOp::Divide => {
             if b == 0.0 {
-                return Err(division_by_zero());
+                return Err(division_by_zero(format!(
+                    "{} / {}",
+                    crate::types::format_float(a),
+                    crate::types::format_float(b)
+                )));
             }
             a / b
         }
@@ -311,7 +315,11 @@ mod tests {
         assert_eq!(ev_err("1e308 * 10"), ErrorKind::Overflow);
         assert_eq!(ev_err("-1e308 - 1e308"), ErrorKind::Overflow);
         let e = eval_with("i / 0", row()).unwrap_err();
-        assert_eq!(e.message, "division by zero");
+        assert_eq!(e.message, "cannot compute 7 / 0");
+        let e = eval_with("i % 0", row()).unwrap_err();
+        assert_eq!(e.message, "cannot compute 7 % 0");
+        let e = eval_with("f / -0.0", row()).unwrap_err();
+        assert_eq!(e.message, "cannot compute 2.5 / -0.0");
         let e = eval_with("9223372036854775807 + i", row()).unwrap_err();
         assert_eq!(
             e.message,
