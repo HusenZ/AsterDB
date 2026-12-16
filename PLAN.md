@@ -10,8 +10,50 @@ review: the next phase starts only after explicit approval.
 | Item | Status |
 |---|---|
 | Project setup: repository, licence, plan, architecture design | **Done** (initial commit) |
-| Phase 1: SQL foundation | **Not started.** Ready to begin after approval |
+| Phase 1: SQL foundation | **In progress** (milestones below) |
 | Phases 2–8 | Not started |
+
+## Phase 1 implementation milestones
+
+Phase 1 is delivered as eight reviewable commits. Each commit builds and
+passes its own tests.
+
+| # | Milestone | Deliverables | Status |
+|---|---|---|---|
+| 1 | SQL lexer and tokens | `error` (structured errors with line/column positions), `sql::token`, `sql::lexer`: keywords, identifiers, quoted identifiers, numbers, strings with `''` escapes, operators, comments; lexer tests | Pending |
+| 2 | AST and parser | `ast` (statements, expressions, canonical SQL printer), `sql::parser`: recursive descent with precedence climbing; SELECT/FROM/WHERE, aliases, `*`, ORDER BY, LIMIT, OFFSET, EXPLAIN; clear errors for unsupported syntax; nesting limit; parser tests and printer round-trip tests | Pending |
+| 3 | Types, catalog, storage | `types` (DataType, Value, Field, Schema, type rules), `storage` (validated in-memory row tables, query result batches), `catalog` (registration, lookup, duplicates); tests | Pending |
+| 4 | Logical plans | `expressions` (bound, typed expression IR), `logical` (Scan, SingleRow, Filter, Projection, Sort, Offset, Limit; binder with name resolution and type checking; EXPLAIN text); tests | Pending |
+| 5 | Execution | expression evaluator (three-valued logic, checked arithmetic, exact numeric comparison), pull-based operators (scan, filter, project, sort, offset, limit), physical planner, execution metrics; tests | Pending |
+| 6 | Engine API and CLI | `engine` (`Engine::new`, `register_table`, `execute`, `explain`), CSV loader with typed headers, `asterdb` CLI (one-shot queries, script files, REPL, table/JSON/CSV output, EXPLAIN), sample datasets; integration and CLI tests | Pending |
+| 7 | Python reference and differential testing | independent Python lexer, parser, type checker and evaluator (`verify/`); deterministic dataset and query generators; Rust-vs-Python differential tests; reference unit tests | Pending |
+| 8 | Docs, benchmarks, hardening | benchmark binary and runner (1K/100K/1M rows), adversarial input tests, documentation (README, ARCHITECTURE, SQL reference, types and NULL semantics, testing, benchmarks), final quality gate | Pending |
+
+### Phase 1 design decisions
+
+* **One library crate, many modules.** `crates/asterdb` holds the modules
+  `error`, `sql` (tokens, lexer, parser), `ast`, `types`, `catalog`,
+  `storage`, `expressions`, `logical`, `execution` and `engine`, plus the
+  `asterdb` binary. Module boundaries mirror the planned crate split. The
+  modules are small in Phase 1, so separate crates would add build overhead
+  without adding isolation. The split into crates can happen when Phase 2
+  or 3 makes a module large.
+* **No third-party dependencies.** The engine, CLI, JSON output and CSV
+  loader use only `std`. Builds are offline and reproducible.
+* **Row-oriented storage in Phase 1.** Tables are validated vectors of rows.
+  Columnar storage is Phase 2.
+* **Pull-based (Volcano) execution**, one row at a time. This is a correct
+  baseline and the test oracle for the vectorised executor of Phase 3.
+* **Deterministic semantics**, documented in `docs/TYPES_AND_NULLS.md`:
+  * PostgreSQL-style three-valued logic;
+  * checked integer arithmetic (overflow is an error);
+  * division by zero is an error;
+  * a non-finite float result is an error;
+  * exact comparison between Int64 and Float64;
+  * stable sorting, with `NULLS LAST` for ascending and `NULLS FIRST` for
+    descending order by default;
+  * lazy, left-to-right evaluation order, so the same query fails with
+    the same error on both implementations.
 
 ## Constraints
 

@@ -1,0 +1,3 @@
+# AsterDB has no third-party dependencies and must always build offline.
+[net]
+offline = true
