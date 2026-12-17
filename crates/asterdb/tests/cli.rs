@@ -54,13 +54,13 @@ fn query_against_sample_data_prints_a_table() {
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(
         stdout(&o),
-        "+--------------+----------+\n\
-         | name         | salary   |\n\
-         +--------------+----------+\n\
-         | Ivan Petrov  | 149000.0 |\n\
-         | Lucia Rossi  | 112000.0 |\n\
-         | Kwame Mensah |  91500.0 |\n\
-         +--------------+----------+\n\
+        "+-------------+----------+\n\
+         | name        | salary   |\n\
+         +-------------+----------+\n\
+         | Employee 09 | 149000.0 |\n\
+         | Employee 12 | 112000.0 |\n\
+         | Employee 11 |  91500.0 |\n\
+         +-------------+----------+\n\
          (3 rows)\n"
     );
 }

@@ -48,13 +48,13 @@ target/release/asterdb --sample -c "SELECT name, department, salary FROM employe
 ```
 
 ```
-+--------------+-------------+----------+
-| name         | department  | salary   |
-+--------------+-------------+----------+
-| Bilal Hassan | Engineering | 162500.5 |
-| Chen Wei     | Engineering | 141000.0 |
-| Søren Berg   | Engineering | 139500.0 |
-+--------------+-------------+----------+
++-------------+-------------+----------+
+| name        | department  | salary   |
++-------------+-------------+----------+
+| Employee 02 | Engineering | 162500.5 |
+| Employee 03 | Engineering | 141000.0 |
+| Employé 19  | Engineering | 139500.0 |
++-------------+-------------+----------+
 (3 rows)
 ```
 

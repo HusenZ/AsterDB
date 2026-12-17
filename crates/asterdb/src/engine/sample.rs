@@ -2,7 +2,7 @@
 //!
 //! The files live in `data/sample/` and are embedded at compile time.
 //!
-//! * `employees`: 20 fictional employees with NULLs in several columns.
+//! * `employees`: 20 placeholder employees (no real or realistic names) with NULLs in several columns.
 //! * `cities`: 16 cities with approximate populations and areas (values are
 //!   illustrative, not authoritative), including an all-NULL row.
 
@@ -46,9 +46,9 @@ mod tests {
         assert_eq!(
             r.rows,
             vec![
-                vec![Value::from("Fatima Zahra")],
-                vec![Value::from("Rana Haddad")],
-                vec![Value::from("Gustav Lind")],
+                vec![Value::from("Employee 06")],
+                vec![Value::from("Employee 18")],
+                vec![Value::from("Employee 07")],
             ]
         );
     }
